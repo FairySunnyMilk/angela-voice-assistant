@@ -5,29 +5,46 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from angela_voice_assistant.core import filtration
-from angela_voice_assistant.core.exceptions import FilterAlreadyUsedError
-from angela_voice_assistant.core.filtration import (
-    Filter,
-    TemplateUtteranceFilter,
-)
+from angela_voice_assistant.core.filtration import Filter, PrefixesFilter
 from angela_voice_assistant.core.utterance import Utterance
-
-__all__ = ("Handler", "Router",)
 
 
 class Router:
-    """Управляет обработчиками высказываний."""
+    """Управляет обработчиками высказываний.
 
-    __slots__ = ("_filters", "_handlers", "_similarity_evaluator",)
+    Attributes:
+        filters: Фильтры, которые необходимо пройти высказыванию для
+            передачи его в любой из обработчиков роутера.
+        handlers: Список обработчиков высказываний.
+    """
+
+    __slots__ = ("filters", "handlers",)
 
     def __init__(self, *filters: Filter) -> None:
-        self._filters = list(filters)
-        self._handlers: list[Handler] = []
+        """Инициализизирует `Router`.
+        
+        Args:
+            filters: Фильтры, которые необходимо пройти высказыванию для
+                передачи его в любой из обработчиков.
+        """
+        self.filters = list(filters)
+        self.handlers: list[Handler] = []
 
-    def call_appropriate_handler(self, utterance: Utterance) -> None:
-        if filtration.is_utterance_pass_filters(utterance, self._filters):
-            for handler in self._handlers:
-                called = handler.try_call(utterance)
+    def call_appropriate_handler(self, utterance: Utterance) -> bool:
+        """Вызывает подходящий обработчик для высказывания `utterance`.
+
+        Если указанное высказывание проходит фильтры роутера, то будет вызван
+        первый обработчик, фильтры которого пройдет указанное высказывание.
+
+        Args:
+            utterance: Высказывание, для которого подбирается обработчик.
+
+        Returns:
+            `True`, если обработчик был вызван, `False` если нет.
+        """
+        if filtration.is_utterance_pass_filters(utterance, self.filters):
+            for handler in self.handlers:
+                called = handler.call(utterance)
 
                 if called:
                     return True
@@ -36,128 +53,116 @@ class Router:
 
     def on_utterance(
         self,
-        *triggers: str | Utterance | Filter,
-        make_utterances_parameterized: bool = False,
+        *strings_and_filters: str | Filter,
+        templates_as_prefixes: bool = False,
     ) -> Callable[..., Any]:
+        """Регистрирует новый обработчик высказываний.
+
+        Args:
+            strings_and_filters: Последовательность строк и/или фильтров,
+                определяющих условия вызова обработичка. Строки преобразуются к
+                `TemplatesFilter`.
+            templates_as_prefixes: Если `True`, то все фильтры типа
+                `TemplatesFilter` будут преообразованы к `PrefixesFilter`.
+        
+        Returns:
+            Функция, к которой применяется декоратор без изменений.
+        """
         def decorator(function: Callable[..., Any]) -> Callable[..., Any]:
-            self.lazily_add_handler(
+            self.register_handler(
                 function,
-                triggers,
-                make_utterances_parameterized=make_utterances_parameterized
+                strings_and_filters,
+                templates_as_prefixes=templates_as_prefixes
             )
             return function
 
         return decorator
 
-    def lazily_add_handler(
+    def register_handler(
         self,
         function: Callable[..., Any],
-        triggers: Sequence[Filter | Utterance | str],
-        make_utterances_parameterized: bool = False,
+        strings_and_filters: Sequence[str | Filter],
+        templates_as_prefixes: bool = False,
     ) -> None:
-        filters = filtration.convert_into_filters(triggers)
+        """Регистрирует новый обработчик высказываний.
 
-        if make_utterances_parameterized:
-            filtration.make_template_utterances_parameterized(filters)
+        Args:
+            function: Функция, вызываемая при прохождении фильтров обработчика.
+            strings_and_filters: Последовательность строк и/или фильтров,
+                определяющих условия вызова обработичка. Строки преобразуются к
+                `TemplatesFilter`.
+            templates_as_prefixes: Если `True`, то все фильтры типа
+                `TemplatesFilter` будут преообразованы к `PrefixesFilter`.
+        """
+        filters = filtration.strings_and_filters_to_filters(strings_and_filters)
 
-        self.add_handler(Handler(function, filters))
+        if templates_as_prefixes:
+            filters = filtration.templates_filters_to_prefixes_filters(filters)
 
-    def add_handler(self, handler: Handler) -> None:
-        for filter in handler.filters:
-            if self.is_filter_used_anyone(filter):
-                raise FilterAlreadyUsedError(filter)
-
-        self._handlers.append(handler)
-
-    def add_handlers(self, handlers: Sequence[Handler]) -> None:
-        for handler in handlers:
-            self.add_handler(handler)
-
-    def include_router(self, router: Router) -> None:
-        self.add_handlers(router.handlers)
-        self.add_filters(router.filters)
+        self.handlers.append(Handler(function, filters))
 
     def include_routers(self, *routers: Router) -> None:
+        """
+        Объединяет роутер с указанными роутерами.
+
+        Добавляет все обработчики и фильтры каждого из роутеров,
+        к обработчикам и фильтрам этого роутера.
+
+        Args:
+            routers: Роутеры для объединения.
+        """
         for router in routers:
-            self.include_router(router)
+            for handler in router.handlers:
+                self.handlers.append(handler)
 
-    def add_filter(self, filter: Filter) -> None:
-        if self.is_filter_used_anyone(filter):
-            raise FilterAlreadyUsedError(filter)
-
-        self._filters.append(filter)
-
-    def add_filters(self, filters: Sequence[Filter]) -> None:
-        for filter in filters:
-            self.add_filter(filter)
-    
-    def is_filter_used_anyone(self, filter: Filter) -> bool:
-        return (
-            self._is_filter_used_by_handlers(filter)
-            or self._is_filter_used_by_handlers(filter)
-        )
-
-    def _is_filter_used_by_handlers(self, filter: Filter) -> bool:
-        for handler in self._handlers:
-            for handler_filter in handler.filters:
-                if filter.is_equal(handler_filter):
-                    return True
-
-        return False
-
-    def _is_filter_used_by_router(self, filter: Filter) -> bool:
-        return any(
-            filter.is_equal(router_filter) for router_filter in self._filters
-        )
-
-    @property
-    def handlers(self) -> tuple[Handler, ...]:
-        return tuple(self._handlers)
-
-    @property
-    def filters(self) -> tuple[Filter, ...]:
-        return tuple(self._filters)
+            for filter in router.filters:
+                self.filters.append(filter)
 
 
 class Handler:
-    __slots__ = ("_filters", "_function",)
+    __slots__ = ("filters", "function",)
 
     def __init__(
         self,
         function: Callable[..., Any],
         filters: list[Filter],
     ) -> None:
-        self._function = function
-        self._filters = filters
+        self.function = function
+        self.filters = filters
 
-    def try_call(self, utterance: Utterance) -> bool:
-        passed_parameters = {}
-        expected_parameters = tuple(
-            inspect.signature(self._function).parameters
-        )
+    def call(self, utterance: Utterance) -> bool:
+        for filter_ in self.filters:
+            if filter_.is_utterance_pass(utterance):
+                passed_parameters = self.get_passed_parameters(
+                    filter_,
+                    utterance,
+                )
 
-        for filter in self._filters:
-            if filter.is_utterance_pass(utterance):
-                if "utterance" in expected_parameters:
-                    passed_parameters["utterance"] = utterance
-
-                if (
-                    isinstance(filter, TemplateUtteranceFilter)
-                    and filter.template_utterance.parameterized
-                ):
-                    passed_parameters[expected_parameters[0]] = \
-                        utterance.text[:len(filter.template_utterance)]
-
-                self._function(**passed_parameters)
+                self.function(**passed_parameters)
                 return True
 
         return False
+    
+    def get_passed_parameters(
+        self,
+        filter_: Filter,
+        utterance: Utterance,
+    ) -> dict[str, Any]:
+        expected_parameters = self.get_expected_parameters()
+        passed_parameters: dict[str, Any] = {}
 
-    def is_filter_used(self, filter: Filter) -> bool:
-        return any(
-            filter.is_equal(handler_filter) for handler_filter in self._filters
-        )
+        if "postfix" in expected_parameters and isinstance(filter_, PrefixesFilter):
+            prefix = filter_.find_matching_prefix(utterance)
 
-    @property
-    def filters(self) -> tuple[Filter, ...]:
-        return tuple(self._filters)
+            if prefix:
+                passed_parameters["postfix"] = utterance.get_postfix(prefix.text)
+
+        return passed_parameters
+
+    def get_expected_parameters(self) -> tuple[str, ...]:
+        """Возвращает параметры, которые требует `self.function`.
+
+        Returns:
+            Кортеж параметров.
+        """
+        return tuple(inspect.signature(self.function).parameters)

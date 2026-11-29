@@ -7,9 +7,9 @@ local_music_router = Router()
 local_music = LocalMusic()
 
 
-# @assistant.server_utterance()
-# def run() -> None:
-#     local_music.run()
+@assistant.server_utterance()
+def run() -> None:
+    local_music.run()
 
 
 @local_music_router.on_utterance(

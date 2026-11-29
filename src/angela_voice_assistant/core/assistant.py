@@ -19,28 +19,23 @@ from angela_voice_assistant.core.tts import TTS
 from angela_voice_assistant.core.utterance import Utterance
 from angela_voice_assistant.modules.local_llm import LocalLLM
 
-__all__ = ("Dispatcher", "VoiceAssistant")
-
 
 class VoiceAssistant(Router):
     """Предоставляет интерфейс для распознования и воспроизведения речи."""
 
     def __init__(self, tts: TTS, local_llm: LocalLLM, *filters: Filter) -> None:
         super().__init__(*filters)
-        self._tts = tts
-        self._local_llm = local_llm
-        self._vosk_model = Model(config.VOSK_MODEL_PATH)
-        self._utterances: Queue[Utterance] = Queue()
-        self.q_llm: Queue[str] = Queue()
+        self.tts = tts
+        self.local_llm = local_llm
+        self.vosk_model = Model(config.VOSK_MODEL_PATH)
+        self.utterances: Queue[Utterance] = Queue()
+        self.questions_for_llm: Queue[str] = Queue()
 
         self.server_utterance_handlers: list[threading.Thread] = []
 
-        self.listening = threading.Event()
-        self.listening.set()
-
         self.answers: dict[tuple[str, ...], tuple[str, ...]] | None = None
 
-        self._is_working = True
+        self.is_working = True
 
     def recognize_speech(self) -> None:
         """Запускает цикл распознования речи, который добавляет распознанное
@@ -48,7 +43,7 @@ class VoiceAssistant(Router):
         """
         audio_queue: Queue[bytes] = Queue()
         recognizer = KaldiRecognizer(
-            self._vosk_model,
+            self.vosk_model,
             config.VOSK_SAMPLE_RATE,
         )
 
@@ -65,8 +60,8 @@ class VoiceAssistant(Router):
             channels=1,
             callback=audio_callback,
         ):
-            while self._is_working:
-                self.listening.wait()
+            while self.is_working:
+                self.tts.listening.wait()
 
                 try:
                     raw_data = audio_queue.get(timeout=0.1)
@@ -80,21 +75,24 @@ class VoiceAssistant(Router):
                     utterance = Utterance(utterance_text)
 
                     print("Распознанное выражение:", utterance.text)
-                    self._utterances.put(utterance)
+                    self.utterances.put(utterance)
 
     def process_utterances(self) -> None:
         """Запускает цикл обработки распознанных высказваний."""
         while True:
-            utterance = self._utterances.get()
+            utterance = self.utterances.get()
 
-            for filter in self._filters:
+            for filter in self.filters:
                 if filter.is_utterance_pass(utterance):
-                    handler_called  = self.call_appropriate_handler(utterance)
+                    replied = self.reply_with_answers(utterance)
 
-                    if not handler_called:
-                        self.get_answer(utterance)
-                    else:
-                        self._tts.to_voice(random.choice(config.SPEED_ANSWER))
+                    if not replied:
+                        handler_called = self.call_appropriate_handler(utterance)
+
+                        if not handler_called:
+                            self.reply_with_llm(utterance)
+                    # else:
+                    #     self.tts.to_voice(random.choice(config.SPEED_ANSWER))
 
     def process_server_modules(self) -> None:
         """Start modules serve."""
@@ -103,26 +101,29 @@ class VoiceAssistant(Router):
         for mod_serv in self.server_utterance_handlers:
             mod_serv.join()
 
-    def get_text_llm(self, utterance: Utterance) -> None:
+    def reply_with_llm(self, utterance: Utterance) -> None:
         text = utterance.text.casefold().strip()
-        self.q_llm.put(text)
+        self.questions_for_llm.put(text)
     
     def run_server(self) -> None:
-        while self._is_working:
+        while self.is_working:
             try:
-                text = self.q_llm.get(timeout=0.1)
+                text = self.questions_for_llm.get(timeout=0.1)
             except Empty:
                 continue
-            self._tts.to_voice(self._local_llm.generate(prompt=text))
+            
+            self.tts.to_voice(self.local_llm.generate(prompt=text))
 
-    def get_answer(self, utterance: Utterance) -> None:
+    def reply_with_answers(self, utterance: Utterance) -> bool:
         text = utterance.text.casefold().strip()
 
         if self.answers:
             for q, a in self.answers.items():
                 if any(Levenshtein.distance(question, text) < 2 for question in q):
-                    self._tts.to_voice(random.choice(a))
-                    break
+                    self.tts.to_voice(random.choice(a))
+                    return True
+
+        return False
 
     def server_utterance(self) -> Callable[..., Any]:
         """Start server for your module"""

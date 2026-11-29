@@ -1,58 +1,81 @@
-from dataclasses import dataclass
-
 import Levenshtein
 
-from angela_voice_assistant.core.exceptions import (
-    IndexingIntoEmptyUtteranceError,
-)
 
-__all__ = ("Utterance",)
-
-
-@dataclass(frozen=True, slots=True)
 class Utterance:
-    """Высказывание пользователя."""
+    """Представляет высказывание.
+    
+    Attributes:
+        text: текст высказвания.
+    """
+    
+    __slots__ = ("text",)
+    
+    def __init__(self, text: str) -> None:
+        """Инициализирует `Utterance`.
 
-    text: str
-    parameterized: bool = False
+        Args:
+            text: текст высказвания.
+        """
+        self.text = text
 
-    def is_empty(self) -> bool:
-        """Проверяет, пустое ли высказывание.
+    def startswith(self, prefix: Utterance) -> bool:
+        """Проверяет начинается ли высказывание с переданного префикса.
+
+        Args:
+            prefix: Префикс, на начало с которого происходит проверка.
 
         Returns:
-            Пустое ли высказывание.
+            `True` если начинается, `False` если нет.
+        """
+        return (
+            Levenshtein.distance(self.text[:len(prefix.text)], prefix.text)
+            / len(prefix.text) < 0.5
+        )
+
+    def is_empty(self) -> bool:
+        """Проверяет является ли высказывание пустым.
+
+        Returns:
+            `True` если высказывание пустое или `False`, если нет.
         """
         return not bool(self.text)
 
     def get_word_by_index(self, index: int) -> str:
-        splitted_text = self.text.split()
+        """Возвращает слово из высказывания по порядковому номеру.
 
-        if not splitted_text:
-            raise IndexingIntoEmptyUtteranceError(self, index)
+        Args:
+            index: Порядковый номер слова в тексте высказывания.
+        """
+        splitted_text = self.text.split()
 
         return splitted_text[index]
 
-    def remove_word_by_index(self, index: int) -> Utterance:
+    def remove_word_by_index(self, index: int) -> None:
+        """Удаляет слово в высказывании по порядковому номеру.
+
+        Args:
+            index: Порядковый номер слова в тексте высказывания.
+        """
         splitted_text = self.text.split()
-
-        if not splitted_text:
-            raise IndexingIntoEmptyUtteranceError(self, index)
-
         del splitted_text[index]
-
-        return Utterance("".join(splitted_text))
+        
+        self.text = "".join(splitted_text)
 
     def match(self, utterance: Utterance) -> bool:
-        return Levenshtein.distance(self.text, utterance.text) <= 2
+        """Проверяет соответствие данного высказывания с переданным.
 
-    def to_parameterized(self) -> Utterance:
-        return Utterance(self.text, parameterized=True)
+        Args:
+            utterance: Другое высказывание, проверяемое на соответствие с
+                данным.
 
-    def __repr__(self) -> str:
+        Returns:
+            `True` если высказывания соответствуют друг другу или `False`, если
+                нет.
+        """
         return (
-            f"{self.__class__.__name__}(text='{self.text}', "
-            f"parameterized={self.parameterized})"
+            Levenshtein.distance(self.text, utterance.text) 
+            / max(len(self.text), len(utterance.text)) < 0.5
         )
 
-    def __len__(self) -> int:
-        return len(self.text)
+    def get_postfix(self, prefix: str) -> str:
+        return self.text[len(prefix):]

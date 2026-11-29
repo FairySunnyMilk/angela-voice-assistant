@@ -25,9 +25,9 @@ def run_server() -> None:
             tts.to_voice("Таймер остановлен")
 
 
-def get_time_from_str(text: str) -> int:
+def get_time_from_str(postfix: str) -> int:
     for lt, it in dict_time.items():
-        if any([distance(text, h) < 2 for h in lt]):
+        if any([distance(postfix, h) < 2 for h in lt]):
             return it
     
     return 0
@@ -37,10 +37,10 @@ def get_time_from_str(text: str) -> int:
     "таймер",
     "поставь таймер",
     "запусти таймер",
-    make_utterances_parameterized=True,
+    templates_as_prefixes=True,
 )
-def on_timer(text: str) -> None:
-    text_time = get_time_from_str(text)
+def on_timer(postfix: str) -> None:
+    text_time = get_time_from_str(postfix)
     q_timer.put(str(text_time))
 
 

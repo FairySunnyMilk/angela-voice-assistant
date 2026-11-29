@@ -1,170 +1,228 @@
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from types import NotImplementedType
-from typing import override
+from typing import Protocol
 
-import Levenshtein
-
-from angela_voice_assistant.core.exceptions import (
-    IndexingIntoEmptyUtteranceError,
-)
 from angela_voice_assistant.core.utterance import Utterance
 
-__all__ = (
-    "AssistantAddressFilter",
-    "Filter",
-    "LevenshteinSimilarityEvaluator",
-    "NotEmptyFilter",
-    "SimilarityEvaluator",
-    "TemplateUtteranceFilter",
-    "is_utterance_pass_filters",
-    "make_template_utterances_parameterized",
-)
 
+class Filter(Protocol):
+    """Используется для проверки соответствия входного высказывания условиям
+    фильтра через метод `is_utterance_pass()`.
+    """
 
-class Filter(ABC):
-    @abstractmethod
-    def is_utterance_pass(self, utterance: Utterance) -> bool: ...
-
-    def is_equal(self, filter: Filter) -> bool:
-        return isinstance(filter, self.__class__)
-
-    def __eq__(self, other: object) -> bool | NotImplementedType:
-        if isinstance(other, Filter):
-            return self.is_equal(other)
-
-        return NotImplemented
-
-    def __repr__(self) -> str:
-        return f"{self.__class__.__name__}()"
-
-
-class TemplateUtteranceFilter(Filter):
-    __slots__ = ("_similarity_evaluator", "_template_utterance",)
-
-    def __init__(
-        self,
-        template_utterance: str | Utterance,
-        similarity_evaluator: SimilarityEvaluator,
-    ) -> None:
-        if isinstance(template_utterance, str):
-            template_utterance = Utterance(template_utterance)
-        
-        self._template_utterance = template_utterance
-        self._similarity_evaluator = similarity_evaluator
-
-    @override
     def is_utterance_pass(self, utterance: Utterance) -> bool:
-        if utterance.parameterized:
-            return self._similarity_evaluator.startswith(
-                utterance.text,
-                self._template_utterance.text
-            )
-
-        return self._similarity_evaluator.is_similar(
-            utterance.text,
-            self._template_utterance.text
-        )
-
-    @override
-    def is_equal(self, filter: Filter) -> bool:
-        if isinstance(filter, TemplateUtteranceFilter):
-            return filter.template_utterance == self.template_utterance
-
-        return False
-
-    @property
-    def template_utterance(self) -> Utterance:
-        return self._template_utterance
-
-    @template_utterance.setter
-    def template_utterance(self, utterance: Utterance) -> None:
-        self._template_utterance = utterance
-
-    @override
-    def __repr__(self) -> str:
-        return (
-            f"{self.__class__.__name__}"
-            f"(template_utterance='{self.template_utterance!r}')"
-        )
+        """Проверяет, соответствует ли переданное высказывание условиям
+        фильтра.
+        
+        Args:
+            utterance: Высказывание для проверки.
+        
+        Returns:
+            `True` если высказывание соответствует условия фильтра, `False`
+                если нет.
+        """
+        ...
 
 
-class AssistantAddressFilter(Filter):
-    __slots__ = ("_assistant_name_variation",)
+class TemplatesFilter:
+    """Проверяет, соответствует ли входное высказывание любому из заданных
+    шаблонов.
 
-    _FIRST_WORD_INDEX = 0
+    Attributes:
+        templates: Шаблоны, среди которых происходит поиск шаблона
+            соответствующего входному высказыванию.
+    """
+
+    __slots__ = ("templates",)
+
+    def __init__(self, templates: Sequence[Utterance]) -> None:
+        """Инициализирует `TemplatesFilter`.
+
+        Args:
+            templates: Шаблоны, среди которых происходит поиск шаблона
+                соответствующего входному высказыванию.
+        """
+        self.templates = templates
+
+    def is_utterance_pass(self, utterance: Utterance) -> bool:
+        return bool(self.find_matching_template(utterance))
+
+    def find_matching_template(self, utterance: Utterance) -> Utterance | None:
+        """Находит шаблон, которому соответствует переданное высказывание.
+
+        Args:
+            utterance: Высказывание, для которого подбирается шаблон.
+        
+        Returns:
+            Шаблон, которому соответствует переданное высказывание, или `None`
+                если такого не найдено.
+        """
+        for template in self.templates:
+            if utterance.match(template):
+                return template
+
+        return None
+
+
+class PrefixesFilter:
+    """Проверяет, начинается ли входное высказывание с любого из заданных
+    префиксов.
+
+    Attributes:
+        prefixes: Префиксы, среди которых происходит поиск префикса, с которого
+            начинается входное высказывание.
+    """
+
+    __slots__ = ("prefixes",)
+
+    def __init__(self, prefixes: Sequence[Utterance]) -> None:
+        """Инициализирует `PrefixesFilter`.
+
+        Args:
+            prefixes: Префиксы, среди которых происходит поиск префикса, с
+                которого начинается входное высказывание.
+        """
+        self.prefixes = prefixes
+
+    def is_utterance_pass(self, utterance: Utterance) -> bool:
+        return bool(self.find_matching_prefix(utterance))
+
+    def find_matching_prefix(self, utterance: Utterance) -> Utterance | None:
+        """Находит префикс, с которого начинается переданное высказывание.
+
+        Args:
+            utterance: Высказывание, для которого подбирается префикс, с
+                которого оно должно начинаться.
+        
+        Returns:
+            Префикс, с которого начинается переданное высказывание, или `None`
+                если такого не найдено.
+        """
+        for prefix in self.prefixes:
+            if utterance.startswith(prefix):
+                return prefix
+
+        return None
+
+
+class AssistantAddressFilter:
+    """Проверяет, адресовано ли входное высказывание ассистенту.
+
+    Для этого смотрит, является ли первое слово входного высказывания вариацией
+    имени ассистента.
+
+    Attributes:
+        assistant_name_variation: Вариации имени ассистента.
+    """
+
+    __slots__ = ("assistant_name_variation",)
+
+    FIRST_WORD_INDEX = 0
 
     def __init__(self, assistant_name_variation: tuple[str, ...]) -> None:
-        self._assistant_name_variation = assistant_name_variation
+        """Инициализирует `AssistantAddressFilter`.
 
-    @override
+        Args:
+            assistant_name_variation: Вариации имени ассистента.
+        """
+        self.assistant_name_variation = assistant_name_variation
+
     def is_utterance_pass(self, utterance: Utterance) -> bool:
         return self._contain_call_to_assistant(utterance)
 
     def _contain_call_to_assistant(self, utterance: Utterance) -> bool:
-        try:
-            return (
-                utterance.get_word_by_index(self._FIRST_WORD_INDEX)
-                in self._assistant_name_variation
-            )
-        except IndexingIntoEmptyUtteranceError, IndexError:
-            return False
+        """Проверяет, является ли первое слово переданного высказывания
+        вариацией имени ассистента.
+
+        Args:
+            utterance: Высказывание, в котром проверяется первое слово.
+        
+        Returns:
+            `True`, если первое слово является вариацией имени ассистента,
+                `False` если не является.
+        """
+        return (
+            utterance.get_word_by_index(self.FIRST_WORD_INDEX)
+            in self.assistant_name_variation
+        )
 
 
-class NotEmptyFilter(Filter):
-    @override
+class NotEmptyFilter:
+    """Проверяет, является ли входное высказывание не пустым."""
+
     def is_utterance_pass(self, utterance: Utterance) -> bool:
         return bool(utterance.text)
-
-
-class SimilarityEvaluator(ABC):
-    @abstractmethod
-    def is_similar(self, expression1: str, expression2: str) -> bool: ...
-
-    @abstractmethod
-    def startswith(self, expression: str, prefix: str) -> bool: ...
-
-
-class LevenshteinSimilarityEvaluator(SimilarityEvaluator):
-    @override
-    def is_similar(self, expression1: str, expression2: str) -> bool:
-        return Levenshtein.distance(expression1, expression2) / max(
-            len(expression1), len(expression2)
-        ) < 0.5  # TODO: Выделить в конфиг.
-
-    @override
-    def startswith(self, expression: str, prefix: str) -> bool:
-        return self.is_similar(expression[:len(prefix)], prefix)
 
 
 def is_utterance_pass_filters(
     utterance: Utterance,
     filters: Sequence[Filter],
 ) -> bool:
-    return any(filter.is_utterance_pass(utterance) for filter in filters)
+    """Проверяет, проходит ли переданное высказывание одновременно все
+    указанные фильтры.
+
+    Args:
+        utterance: Высказывание, проверяемое на прохождение фильтрами.
+        filters: Последовательность фильтров, необходимых для прохождения.
+
+    Returns:
+        `True`, если высказывание проходит все фильтры, `False` если не
+            проходит хотя бы один фильтр.
+    """
+    return all(filter.is_utterance_pass(utterance) for filter in filters)
 
 
-def make_template_utterances_parameterized(filters: Sequence[Filter]) -> None:
-    for filter in filters:
-        if isinstance(filter, TemplateUtteranceFilter):
-            filter.template_utterance = \
-                filter.template_utterance.to_parameterized()
-
-
-def convert_into_filters(
-    triggers: Sequence[str | Utterance | Filter],
+def strings_and_filters_to_filters(
+    strings_and_filters: Sequence[str | Filter],
 ) -> list[Filter]:
+    templates: list[Utterance] = []
     filters: list[Filter] = []
 
-    for trigger in triggers:
-        if isinstance(trigger, str | Utterance):
-            filters.append(TemplateUtteranceFilter(
-                trigger,
-                LevenshteinSimilarityEvaluator()
-            ))
+    for string_or_filter in strings_and_filters:
+        if isinstance(string_or_filter, str):
+            templates.append(Utterance(string_or_filter))
         else:
-            filters.append(trigger)
+            filters.append(string_or_filter)
+
+    filters.append(TemplatesFilter(templates))
 
     return filters
+
+
+# def template_filters_as_prefix_filters(
+#     filters: Sequence[Filter],
+# ) -> list[Filter]:
+#     """Создаёт список фильтров на основе переданной последовательности, где
+#     все элементы типа `TemplateFilter` преобразованы к типу `PrefixFilter`.
+
+#     Args:
+#         filters: Последовательность фильтров, фильтры которой преобразуются.
+    
+#     Returns:
+#         Список фильтров, на основе переданной последовательности, с
+#             преобразованными фильтрами.
+#     """
+#     transformed_filters: list[Filter] = []
+
+#     for filter in filters:
+#         if isinstance(filter, TemplateFilter):
+#             transformed_filters.append(PrefixFilter(prefix=filter.template))
+#         else:
+#             transformed_filters.append(filter)
+
+#     return transformed_filters
+
+
+def templates_filters_to_prefixes_filters(
+    filters: Sequence[Filter],
+) -> list[Filter]:
+    transformed_filters: list[Filter] = []
+
+    for filter in filters:
+        if isinstance(filter, TemplatesFilter):
+            transformed_filters.append(PrefixesFilter(filter.templates))
+        else:
+            transformed_filters.append(filter)
+    
+    return transformed_filters

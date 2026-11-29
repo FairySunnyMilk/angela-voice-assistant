@@ -15,7 +15,7 @@ wiki = Wiki()
     "расскижи то такой",
     "расскажи что такое",
     "поясни за",
-    make_utterances_parameterized=True,
+    templates_as_prefixes=True,
 )
-def search_in_wiki(question: str) -> None:
-    tts.to_voice(wiki.search_in_wiki(question=question))
+def search_in_wiki(postfix: str) -> None:
+    tts.to_voice(wiki.search_in_wiki(question=postfix))

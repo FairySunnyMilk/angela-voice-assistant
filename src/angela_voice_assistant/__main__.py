@@ -1,6 +1,6 @@
 import os
 
-from angela_voice_assistant.answers import ANSWERS
+from angela_voice_assistant.answers import PRE_MADE_ANSWERS
 from angela_voice_assistant.config import config
 from angela_voice_assistant.handlers.base import base_router
 from angela_voice_assistant.handlers.local_music import local_music_router
@@ -14,7 +14,7 @@ def main() -> None:
     if not os.path.exists(config.CACHE_DIR):
         os.mkdir(config.CACHE_DIR)
 
-    assistant.set_answers(ANSWERS)
+    assistant.set_answers(PRE_MADE_ANSWERS)
 
     assistant.include_routers(
         base_router,

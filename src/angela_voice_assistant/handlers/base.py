@@ -20,10 +20,10 @@ def tell_time() -> None:
     "загугли", 
     "найди в поисковике", 
     "за гугле",
-    make_utterances_parameterized=True,
+    templates_as_prefixes=True,
 )
-def search_in_internet(query: str) -> None:
-    webbrowser.open_new(f"https://www.google.com/search?client=firefox-b-d&channel=entpr&q={query}")
+def search_in_internet(postfix: str) -> None:
+    webbrowser.open_new(f"https://www.google.com/search?client=firefox-b-d&channel=entpr&q={postfix}")
 
 
 @base_router.on_utterance(
@@ -40,8 +40,8 @@ def search_in_internet(query: str) -> None:
     "завершена работа",
 )
 def off_assistant() -> None:
-    assistant._is_working = False
-    assistant.listening.clear()
+    assistant.is_working = False
+    tts.listening.clear()
     off_timer()
     local_music.off_music()
-    assistant._local_llm.close_model()
+    assistant.local_llm.close_model()
