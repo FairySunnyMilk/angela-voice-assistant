@@ -40,6 +40,7 @@ def search_in_internet(postfix: str) -> None:
     "завершена работа",
 )
 def off_assistant() -> None:
+    assistant.tts.to_voice("Завершаю работу")
     assistant.is_working = False
     tts.listening.clear()
     off_timer()

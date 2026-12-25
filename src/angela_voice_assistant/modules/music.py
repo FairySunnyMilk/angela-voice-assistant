@@ -1,12 +1,12 @@
 import os
-from queue import Queue
+import queue
 from random import choice
 
 from pygame import mixer
 
 
 class LocalMusic:
-    def __init__(self, music_path="/home/stmac/Музыка/", end_music=(".mp3",)) -> None:
+    def __init__(self, music_path: str="/home/stmac/Музыка/", end_music: tuple[str]=(".mp3",)) -> None:
         """Class for playing local music from your path
 
         Args:
@@ -19,8 +19,11 @@ class LocalMusic:
         """
         self.music_path = music_path
         self.end_music = end_music
+        self.q: queue.Queue[str] = queue.Queue()
+        self.list_music: list[str] = []
+        self.play_: bool = False
         
-    def play_music(self, music) -> None:
+    def play_music(self, music:str) -> None:
         """
         Playing your music file
 
@@ -34,13 +37,23 @@ class LocalMusic:
         """
         Run process working to music
         """
-        self.q = Queue()
-        self.list_music = [self.music_path+music for music in os.listdir(self.music_path) if any([music.endswith(end) for end in self.end_music])]
+        if os.path.isdir(self.music_path):
+            self.list_music = [
+                os.path.join(self.music_path, music)
+                for music in os.listdir(self.music_path)
+                if any(music.endswith(end) for end in self.end_music)
+            ]
+        else:
+            self.list_music = []
+
         self.play_ = False
         mixer.init()
-        
+        print("Music module is running")
         while True:
-            command = self.q.get()
+            try:
+                command = self.q.get(timeout=0.1)
+            except queue.Empty:
+                command = ''
             if command == "play":
                 if self.play_:self.stop_music()
                 else: self.play_ = True
@@ -58,7 +71,7 @@ class LocalMusic:
             elif command == "-1":
                 break
 
-            if self.play_ and not mixer.music.get_busy():
+            if self.play_ and self.list_music and not mixer.music.get_busy():
                 self.play_music(choice(self.list_music))
     
     def pause(self):

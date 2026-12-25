@@ -1,6 +1,7 @@
-import pymorphy3
+import pymorphy3 # tipe: ignore
 import requests
-from num_to_rus import Converter
+from num_to_rus import Converter # tipe: ignore
+
 
 from angela_voice_assistant.core.logging import Logging
 
@@ -116,5 +117,8 @@ class WeatherVoice:
         return " ".join(parts)
 
     def get_weather(self) -> str:
-        rec_json = self.fetch(self.url)
-        return self.speak(rec_json)
+        try:
+            rec_json = self.fetch(self.url)
+            return self.speak(rec_json)
+        except:
+            return "Возникли проблемы с прогнозом погоды"

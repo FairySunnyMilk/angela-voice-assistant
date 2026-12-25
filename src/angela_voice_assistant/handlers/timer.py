@@ -5,17 +5,17 @@ from Levenshtein import distance
 
 from angela_voice_assistant.core.routing import Router
 from angela_voice_assistant.instances import assistant, tts
-from angela_voice_assistant.time_fraze import dict_time
+from angela_voice_assistant.time_fraze import dict_time #type: ignore
 
 timer_router = Router()
 
-q_timer = Queue()
+q_timer = Queue() #type: ignore
 
 
 @assistant.server_utterance()
 def run_server() -> None:
     while True:
-        command = str(q_timer.get())
+        command = str(q_timer.get()) #type: ignore
         
         if command == "-1":
             break
@@ -26,7 +26,7 @@ def run_server() -> None:
 
 
 def get_time_from_str(postfix: str) -> int:
-    for lt, it in dict_time.items():
+    for lt, it in dict_time.items(): 
         if any([distance(postfix, h) < 2 for h in lt]):
             return it
     

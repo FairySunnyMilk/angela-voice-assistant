@@ -1,11 +1,15 @@
 from pathlib import Path
 
-import sounddevice as sd
+import sounddevice as sd # type: ignore
 from pydantic_settings import BaseSettings
 
 
 class Config(BaseSettings):
-    PATH: str = Path(__file__).resolve().parent.parent.parent
+    PATH: str = Path(__file__).resolve().parent.parent.parent # type: ignore
+
+    PROGRAMM_PATH:str = '/usr/bin/'
+
+    ADD_PROGRAMM:dict[str, str] = {'блендер':r'/home/stmac/Документы/blender 3.6/blender-3.6.23-linux-x64/blender'}
 
     VOSK_MODEL_PATH: str= f"{PATH}/models/vosk-model-small-ru-0.22"
     
@@ -15,7 +19,7 @@ class Config(BaseSettings):
     VOSK_MICROPHONE_NUMBER: int = -1
     
     if VOSK_MICROPHONE_NUMBER == -1:
-        VOSK_MICROPHONE_NUMBER = sd.query_devices(device="default")["index"]
+        VOSK_MICROPHONE_NUMBER = sd.query_devices(device="default")["index"] # type: ignore
     
     LLM_MODEL: str = "lakomoor/vikhr-llama-3.2-1b-instruct:1b"
 
