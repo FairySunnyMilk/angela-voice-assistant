@@ -99,11 +99,15 @@ class PrefixesFilter:
             Префикс, с которого начинается переданное высказывание, или `None`
                 если такого не найдено.
         """
-        for prefix in self.prefixes:
-            if utterance.startswith(prefix):
-                return prefix
 
-        return None
+        matching: Utterance | None = None
+
+        for prefix in sorted(self.prefixes, key=lambda item: len(item.text), reverse=True):
+            if utterance.startswith(prefix):
+                if matching is None or len(prefix.text) > len(matching.text):
+                    matching = prefix
+
+        return matching
 
 
 class AssistantAddressFilter:
@@ -126,7 +130,14 @@ class AssistantAddressFilter:
         Args:
             assistant_name_variation: Вариации имени ассистента.
         """
-        self.assistant_name_variation = assistant_name_variation
+        self.assistant_name_variation = tuple(
+                                                sorted(
+                                                    (variation.casefold().strip()
+                                                    for variation in assistant_name_variation),
+                                                    key=len,
+                                                    reverse=True,
+                                                )
+                                            )
 
     def is_utterance_pass(self, utterance: Utterance) -> bool:
         return self._contain_call_to_assistant(utterance)
@@ -142,10 +153,16 @@ class AssistantAddressFilter:
             `True`, если первое слово является вариацией имени ассистента,
                 `False` если не является.
         """
-        return (
-            utterance.get_word_by_index(self.FIRST_WORD_INDEX)
-            in self.assistant_name_variation
-        )
+        text = " ".join(utterance.text.casefold().strip().split())
+
+        for variation in self.assistant_name_variation:
+            if text == variation:
+                return True
+
+            if text.startswith(variation + " "):
+                return True
+
+        return False
 
 
 class NotEmptyFilter:

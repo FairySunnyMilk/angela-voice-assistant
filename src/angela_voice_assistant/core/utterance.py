@@ -27,10 +27,20 @@ class Utterance:
         Returns:
             `True` если начинается, `False` если нет.
         """
-        return (
-            Levenshtein.distance(self.text[:len(prefix.text)], prefix.text)
-            / len(prefix.text) < 0.5
-        )
+        if not prefix.text:
+            return False
+
+        self_text = self.text.casefold().strip()
+        prefix_text = prefix.text.casefold().strip()
+
+        if len(prefix_text) > len(self_text):
+            return False
+
+        candidate = self_text[:len(prefix_text)]
+
+        distance = Levenshtein.distance(candidate, prefix_text)
+
+        return distance <= max(1, len(prefix_text) // 4)
 
     def is_empty(self) -> bool:
         """Проверяет является ли высказывание пустым.
@@ -47,8 +57,9 @@ class Utterance:
             index: Порядковый номер слова в тексте высказывания.
         """
         splitted_text = self.text.split()
-
-        return splitted_text[index]
+        if splitted_text:
+            return splitted_text[index]
+        else: return ""
 
     def remove_word_by_index(self, index: int) -> None:
         """Удаляет слово в высказывании по порядковому номеру.
@@ -61,6 +72,23 @@ class Utterance:
         
         self.text = "".join(splitted_text)
 
+    def remove_address(self, variations: tuple[str, ...]) -> None:
+        """Удаляет имя/вариацию обращения из начала фразы."""
+        text = " ".join(self.text.casefold().strip().split())
+
+        for variation in sorted(
+            (item.casefold().strip() for item in variations if item.strip()),
+            key=len,
+            reverse=True,
+        ):
+            if text == variation:
+                self.text = ""
+                return
+
+            if text.startswith(variation + " "):
+                self.text = text[len(variation):].strip()
+                return
+
     def match(self, utterance: Utterance) -> bool:
         """Проверяет соответствие данного высказывания с переданным.
 
@@ -72,10 +100,25 @@ class Utterance:
             `True` если высказывания соответствуют друг другу или `False`, если
                 нет.
         """
-        return (
-            Levenshtein.distance(self.text, utterance.text) 
-            / max(len(self.text), len(utterance.text)) < 0.5
-        )
+        max_length = max(len(self.text), len(utterance.text))
+        if max_length == 0:
+            return True
+
+        distance = Levenshtein.distance(self.text, utterance.text)
+
+        if max_length <= 18:
+            return distance == 0
+
+        return distance / max_length < 0.5
 
     def get_postfix(self, prefix: str) -> str:
-        return self.text[len(prefix):]
+        if not prefix:
+            return ""
+
+        text = self.text.casefold().strip()
+        prefix = prefix.casefold().strip()
+
+        if not text.startswith(prefix):
+            return ""
+
+        return text[len(prefix):].strip()

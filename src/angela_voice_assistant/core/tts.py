@@ -1,9 +1,9 @@
 import os
 import threading
 
-import sounddevice
-import soundfile
-from silero_tts.silero_tts import SileroTTS
+import sounddevice # type: ignore
+import soundfile # type: ignore
+from silero_tts.silero_tts import SileroTTS # type: ignore
 
 from angela_voice_assistant.core import utils
 
@@ -35,11 +35,11 @@ class TTS:
             filename = utils.generate_cached_speech_filename(text)
         
             if not os.path.exists(filename):
-                self.tts.tts(text=text, output_file=filename)
+                self.tts.tts(text=text, output_file=filename) # type: ignore
         
             data, sample_rate = soundfile.read(filename)
         
-            sounddevice.play(data, sample_rate)
+            sounddevice.play(data, sample_rate) # type: ignore
             sounddevice.wait()
         finally:
             self.listening.set()

@@ -42,12 +42,11 @@ class Router:
         Returns:
             `True`, если обработчик был вызван, `False` если нет.
         """
-        if filtration.is_utterance_pass_filters(utterance, self.filters):
-            for handler in self.handlers:
-                called = handler.call(utterance)
+        for handler in self.handlers:
+            called = handler.call(utterance)
 
-                if called:
-                    return True
+            if called:
+                return True
 
         return False
 
@@ -115,9 +114,6 @@ class Router:
             for handler in router.handlers:
                 self.handlers.append(handler)
 
-            for filter in router.filters:
-                self.filters.append(filter)
-
 
 class Handler:
     __slots__ = ("filters", "function",)
@@ -131,17 +127,18 @@ class Handler:
         self.filters = filters
 
     def call(self, utterance: Utterance) -> bool:
-        for filter_ in self.filters:
-            if filter_.is_utterance_pass(utterance):
-                passed_parameters = self.get_passed_parameters(
-                    filter_,
-                    utterance,
-                )
+        if not filtration.is_utterance_pass_filters(utterance, self.filters):
+            return False
 
+        for filter_ in self.filters:
+            passed_parameters = self.get_passed_parameters(filter_, utterance)
+
+            if passed_parameters:
                 self.function(**passed_parameters)
                 return True
 
-        return False
+        self.function()
+        return True
     
     def get_passed_parameters(
         self,

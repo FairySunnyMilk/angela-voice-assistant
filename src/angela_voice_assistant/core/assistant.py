@@ -9,11 +9,16 @@ from threading import Thread
 from typing import Any
 
 import Levenshtein
-import sounddevice
-from vosk import KaldiRecognizer, Model
+import sounddevice # type: ignore
+from vosk import KaldiRecognizer, Model # type: ignore
 
 from angela_voice_assistant.config import config
-from angela_voice_assistant.core.filtration import Filter
+from angela_voice_assistant.core.filtration import (
+    AssistantAddressFilter,
+    Filter,
+    NotEmptyFilter,
+    is_utterance_pass_filters,
+)
 from angela_voice_assistant.core.routing import Router
 from angela_voice_assistant.core.tts import TTS
 from angela_voice_assistant.core.utterance import Utterance
@@ -47,10 +52,10 @@ class VoiceAssistant(Router):
             config.VOSK_SAMPLE_RATE,
         )
 
-        def audio_callback(indata, frames, time, status):
+        def audio_callback(indata, frames, time, status): # type: ignore
             if status:
-                print(status)
-            audio_queue.put(bytes(indata))
+                print(status) # type: ignore
+            audio_queue.put(bytes(indata)) # type: ignore
 
         with sounddevice.RawInputStream(
             device=config.VOSK_MICROPHONE_NUMBER,
@@ -68,9 +73,9 @@ class VoiceAssistant(Router):
                 except Empty:
                     continue
 
-                if recognizer.AcceptWaveform(raw_data):
+                if recognizer.AcceptWaveform(raw_data): # type: ignore
                     utterance_text = json.loads(
-                        recognizer.Result()
+                        recognizer.Result() # type: ignore
                     ).get("text", "")
                     utterance = Utterance(utterance_text)
 
@@ -79,27 +84,48 @@ class VoiceAssistant(Router):
 
     def process_utterances(self) -> None:
         """Запускает цикл обработки распознанных высказваний."""
-        while True:
-            utterance = self.utterances.get()
+        while self.is_working:
+            try:
+                utterance = self.utterances.get(timeout=0.1)
+            except Empty:
+                continue
 
-            for filter in self.filters:
-                if filter.is_utterance_pass(utterance):
-                    replied = self.reply_with_answers(utterance)
+            address_filters = tuple(
+                filter_
+                for filter_ in self.filters
+                if isinstance(filter_, (AssistantAddressFilter, NotEmptyFilter))
+            )
 
-                    if not replied:
-                        handler_called = self.call_appropriate_handler(utterance)
+            if not is_utterance_pass_filters(utterance, address_filters):
+                continue
 
-                        if not handler_called:
-                            self.reply_with_llm(utterance)
-                    # else:
-                    #     self.tts.to_voice(random.choice(config.SPEED_ANSWER))
+            utterance.text = " ".join(utterance.text.casefold().strip().split())
+
+            utterance.remove_address(config.VOICE_ASSISTANT_NAME_VARIATIONS)
+
+            if not utterance.text:
+                continue
+
+            replied = self.reply_with_answers(utterance)
+
+            if not replied:
+                handler_called = self.call_appropriate_handler(utterance)
+
+                if not handler_called:
+                    self.reply_with_llm(utterance)
 
     def process_server_modules(self) -> None:
         """Start modules serve."""
         for mod_serv in self.server_utterance_handlers:
-            mod_serv.start()
+            try:
+                mod_serv.start()
+            except Exception as e:
+                print(f'Не удалось запустить сервер для модуля {mod_serv.name} - ошибка {e}')
         for mod_serv in self.server_utterance_handlers:
-            mod_serv.join()
+            try:
+                mod_serv.join()
+            except:
+                pass
 
     def reply_with_llm(self, utterance: Utterance) -> None:
         text = utterance.text.casefold().strip()
