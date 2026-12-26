@@ -1,3 +1,5 @@
+import atexit
+import importlib
 import os
 
 from angela_voice_assistant.answers import PRE_MADE_ANSWERS
@@ -16,6 +18,23 @@ def main() -> None:
         os.mkdir(config.CACHE_DIR)
 
     assistant.set_answers(PRE_MADE_ANSWERS)
+
+    if config.AVATAR_ENABLED and assistant.tts.avatar_client is None:
+        avatar_module = importlib.import_module("angela_voice_assistant.2D_avatar.client")
+        avatar_client = avatar_module.AvatarClient(
+            browser=config.AVATAR_BROWSER,
+            width=config.AVATAR_WINDOW_WIDTH,
+            height=config.AVATAR_WINDOW_HEIGHT,
+            x=config.AVATAR_WINDOW_X,
+            y=config.AVATAR_WINDOW_Y,
+            borderless=config.AVATAR_WINDOW_BORDERLESS,
+            always_on_top=config.AVATAR_ALWAYS_ON_TOP,
+            track_mouse=config.AVATAR_MOUSE_TRACKING,
+            avatar_only=True,
+            model_path=config.AVATAR_MODEL_PATH or None,
+        )
+        assistant.tts.set_avatar_client(avatar_client)
+        atexit.register(avatar_client.close)
 
     assistant.include_routers(
         base_router,

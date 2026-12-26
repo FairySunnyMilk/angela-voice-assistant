@@ -5,3 +5,4 @@ __pycache__
 .ruff_cache
 src/angela_voice_assistant/__pycache__
 src/log
+avatar/

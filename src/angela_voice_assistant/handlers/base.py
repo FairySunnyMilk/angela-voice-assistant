@@ -46,3 +46,6 @@ def off_assistant() -> None:
     off_timer()
     local_music.off_music()
     assistant.local_llm.close_model()
+
+    if assistant.tts.avatar_client is not None:
+        assistant.tts.avatar_client.close()

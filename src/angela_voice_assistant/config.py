@@ -25,6 +25,18 @@ class Config(BaseSettings):
 
     CACHE_DIR: str = f"{PATH}/cache"
 
+    # 2D avatar window (Chromium app mode, dimensions in CSS pixels, position in screen pixels).
+    AVATAR_ENABLED: bool = True
+    AVATAR_BROWSER: str = "chromium"
+    AVATAR_MODEL_PATH: str = "/home/stmac/Документы/angela-voice-assistant/src/angela_voice_assistant/2D_avatar/livliv-player/characters/v05/"  # Optional .livliv/.zip package or folder with model.json.
+    AVATAR_WINDOW_WIDTH: int = 210
+    AVATAR_WINDOW_HEIGHT: int = 260
+    AVATAR_WINDOW_BORDERLESS: bool = True
+    AVATAR_WINDOW_X: int = 40
+    AVATAR_WINDOW_Y: int = 40
+    AVATAR_ALWAYS_ON_TOP: bool = True
+    AVATAR_MOUSE_TRACKING: bool = True
+
     VOICE_ASSISTANT_NAME_VARIATIONS: tuple[str, ...] = (
         "ангелла",
         "анджелла",
