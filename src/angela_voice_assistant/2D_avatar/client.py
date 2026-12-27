@@ -17,16 +17,19 @@ import subprocess
 import tempfile
 import threading
 import time
-import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import webbrowser
 from collections import deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
+from loguru import logger
+
+from angela_voice_assistant.logging import setup_logging
 
 MAX_AUDIO_BYTES = 16 * 1024 * 1024
 WEB_ROOT = Path(__file__).resolve().parent / "web"
@@ -373,8 +376,11 @@ class AvatarClient:
         if track_mouse:
             try:
                 self.mouse_tracker = _X11MouseTracker()
-            except Exception as error:
-                print(f"Глобальное отслеживание мыши недоступно; оставлено слежение в окне: {error}")
+            except (OSError, RuntimeError) as error:
+                logger.warning(
+                    "Глобальное отслеживание мыши недоступно; оставлено слежение в окне: {}",
+                    error,
+                )
         self.server.mouse_tracker = self.mouse_tracker
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -422,11 +428,13 @@ class AvatarClient:
                 if self._browser_profile is not None:
                     self._browser_profile.cleanup()
                     self._browser_profile = None
-                print(f"Не удалось запустить браузер {browser}: {error}")
+                logger.exception("Не удалось запустить браузер {}: {}", browser, error)
 
-        print(
-            f"Не найден Chromium-браузер '{browser}'. Открой вручную: {self.url}. "
-            "Размер и положение окна задаются гарантированно только в Chromium app mode."
+        logger.warning(
+            "Не найден Chromium-браузер '{}'. Открой вручную: {}. "
+            "Размер и положение окна задаются гарантированно только в Chromium app mode.",
+            browser,
+            self.url,
         )
         webbrowser.open(self.url)
 
@@ -596,7 +604,7 @@ class AvatarClient:
             self._browser_profile.cleanup()
             self._browser_profile = None
 
-    def __enter__(self) -> AvatarClient:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:
@@ -604,10 +612,11 @@ class AvatarClient:
 
 
 if __name__ == "__main__":
+    setup_logging()
     avatar = AvatarClient()
-    print("Окно 2D-аватара запущено.")
-    print(f"Локальная страница: {avatar.url}")
-    print("Для завершения нажмите Ctrl+C в этом терминале.")
+    logger.info("Окно 2D-аватара запущено.")
+    logger.info("Локальная страница: {}", avatar.url)
+    logger.info("Для завершения нажмите Ctrl+C в этом терминале.")
     try:
         while True:
             time.sleep(1)

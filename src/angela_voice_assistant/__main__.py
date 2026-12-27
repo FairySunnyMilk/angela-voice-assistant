@@ -1,51 +1,138 @@
+"""Консольный запуск Анджеллы."""
+
 import atexit
 import importlib
 import os
+import tempfile
+import uuid
+from pathlib import Path
 
-from angela_voice_assistant.answers import PRE_MADE_ANSWERS
-from angela_voice_assistant.config import config
-from angela_voice_assistant.handlers.base import base_router
-from angela_voice_assistant.handlers.local_music import local_music_router
-from angela_voice_assistant.handlers.timer import timer_router
-from angela_voice_assistant.handlers.weather import weather_router
-from angela_voice_assistant.handlers.wiki import wiki_router
-from angela_voice_assistant.handlers.open_program import op_pr_router
-from angela_voice_assistant.instances import assistant, dispatcher
+from loguru import logger
+
+from angela_voice_assistant.adapters.model_manager import ensure_models
+from angela_voice_assistant.adapters.ollama_llm import LocalLLM
+from angela_voice_assistant.adapters.torch_tts import TorchTTS
+from angela_voice_assistant.adapters.vosk_recognizer import VoskRecognizer
+from angela_voice_assistant.config import load_config
+from angela_voice_assistant.core.app import Application
+from angela_voice_assistant.core.registry import HandlerRegistry
+from angela_voice_assistant.handlers import (
+    example,
+    music,
+    open_program,
+    search,
+    small_talk,
+    timer,
+    weather,
+    wiki,
+)
+from angela_voice_assistant.logging import setup_logging
 
 
 def main() -> None:
-    if not os.path.exists(config.CACHE_DIR):
-        os.mkdir(config.CACHE_DIR)
+    """Запускает консольный режим с примером обработчика.
 
-    assistant.set_answers(PRE_MADE_ANSWERS)
+    Возвращаемое значение отсутствует.
+    """
 
-    if config.AVATAR_ENABLED and assistant.tts.avatar_client is None:
-        avatar_module = importlib.import_module("angela_voice_assistant.2D_avatar.client")
-        avatar_client = avatar_module.AvatarClient(
-            browser=config.AVATAR_BROWSER,
-            width=config.AVATAR_WINDOW_WIDTH,
-            height=config.AVATAR_WINDOW_HEIGHT,
-            x=config.AVATAR_WINDOW_X,
-            y=config.AVATAR_WINDOW_Y,
-            borderless=config.AVATAR_WINDOW_BORDERLESS,
-            always_on_top=config.AVATAR_ALWAYS_ON_TOP,
-            track_mouse=config.AVATAR_MOUSE_TRACKING,
-            avatar_only=True,
-            model_path=config.AVATAR_MODEL_PATH or None,
+    setup_logging()
+    logger.info("Запуск голосового ассистента")
+    config = load_config()
+
+    if config.auto_install_models and os.getenv(
+        "ANGELA_SKIP_MODEL_INSTALL"
+    ) != "1":
+        ensure_models(
+            vosk_model_path=config.vosk_model_path,
+            vosk_model_url=config.vosk_model_url,
+            ollama_model=config.llm_model,
+            install_silero=config.silero_auto_install,
         )
-        assistant.tts.set_avatar_client(avatar_client)
+
+    avatar_client = None
+    if config.avatar_enabled:
+        avatar_module = importlib.import_module(
+            "angela_voice_assistant.2D_avatar.client"
+        )
+        avatar_client = avatar_module.AvatarClient(
+            browser=config.avatar_browser,
+            avatar_only=True,
+            model_path=config.avatar_model_path or None,
+        )
         atexit.register(avatar_client.close)
 
-    assistant.include_routers(
-        base_router,
-        local_music_router,
-        timer_router,
-        weather_router,
-        wiki_router,
-        op_pr_router,
-    )
+    tts_engine: TorchTTS | None = None
 
-    dispatcher.run()
+    def say(text: str) -> None:
+        """Печатает ответ и озвучивает его через Silero TTS.
+
+        Args:
+            text: Текст ответа.
+        """
+
+        print(text)
+        nonlocal tts_engine
+        try:
+            if tts_engine is None:
+                tts_engine = TorchTTS()
+            output = Path(tempfile.gettempdir()) / f"angela-{uuid.uuid4().hex}.wav"
+            tts_engine.synthesize(text, output)
+
+            if avatar_client is not None:
+                avatar_client.say(output, text=text, wait=True)
+            else:
+                try:
+                    import sounddevice
+                    import soundfile
+                except ImportError as error:
+                    raise RuntimeError(
+                        "Для воспроизведения нужны sounddevice и soundfile"
+                    ) from error
+
+                audio, sample_rate = soundfile.read(output, dtype="float32")
+                sounddevice.play(audio, sample_rate)
+                sounddevice.wait()
+        except (ImportError, OSError, RuntimeError) as error:
+            logger.exception("Не удалось озвучить ответ: {}", error)
+        finally:
+            if "output" in locals():
+                output.unlink(missing_ok=True)
+
+    registry = HandlerRegistry()
+    llm = LocalLLM(config.llm_model)
+    application = Application(
+        registry,
+        ambiguity_gap=config.ambiguity_gap,
+        say_callback=say,
+        fallback_callback=lambda text: say(llm.generate(text)),
+    )
+    application.include_modules(
+        example,
+        music,
+        open_program,
+        search,
+        small_talk,
+        timer,
+        weather,
+        wiki,
+    )
+    input_mode = config.input_mode
+    if input_mode == "console":
+        application.run_console(prompt=config.console_prompt)
+        return
+
+    recognizer = VoskRecognizer(
+        model_path=config.vosk_model_path,
+        sample_rate=config.vosk_sample_rate,
+    )
+    try:
+        recognizer.run_microphone(
+            application.process,
+            sample_rate=config.vosk_sample_rate,
+            device=config.vosk_microphone_device,
+        )
+    except (KeyboardInterrupt, EOFError):
+        logger.info("Остановка.")
 
 
 if __name__ == "__main__":

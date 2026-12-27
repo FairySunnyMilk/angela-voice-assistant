@@ -1,12 +1,13 @@
 [project]
 name = "angela-voice-assistant"
 version = "0.1.0"
-description = "Локальный голосовой ассистент на русском языке: Vosk + Silero TTS + локальная LLM через Ollama"
+description = "Локальный голосовой ассистент на русском языке: Vosk + Silero TTS через PyTorch + локальная LLM через Ollama"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.14"
 dependencies = [
     "levenshtein>=0.27.5",
+    "rapidfuzz>=3.14.6",
     "moderngl>=5.13.0",
     "num-to-rus>=1.1.0",
     "numpy>=2.5.3",
@@ -16,17 +17,18 @@ dependencies = [
     "parse>=1.22.3",
     "pillow>=13.0.0",
     "pydantic-settings>=2.15.0",
-    "pygame>=2.6.1",
     "pygame-ce>=2.5.8",
     "pymorphy3",
     "scipy>=1.18.1",
-    "silero-tts>=0.0.5",
     "sounddevice>=0.5.6",
     "soundfile>=0.14.0",
     "transliterate>=1.10.2",
+    "torch>=2.9.0",
     "ursina>=8.3.0",
     "vosk>=0.3.45",
     "wikipedia-api>=0.16.0",
+    "loguru>=0.7.3",
+    "omegaconf>=2.4.0",
 ]
 
 [project.scripts]

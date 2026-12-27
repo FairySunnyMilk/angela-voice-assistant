@@ -1,48 +1,46 @@
-import time
-from queue import Queue
+"""Обработчик таймера."""
 
-from Levenshtein import distance
+import re
+import threading
 
-from angela_voice_assistant.core.routing import Router
-from angela_voice_assistant.instances import assistant, tts
-from angela_voice_assistant.time_fraze import dict_time #type: ignore
-
-timer_router = Router()
-
-q_timer = Queue() #type: ignore
+from angela_voice_assistant.core.context import ConversationContext
+from angela_voice_assistant.core.decorators import utterance
 
 
-@assistant.server_utterance()
-def run_server() -> None:
-    while True:
-        command = str(q_timer.get()) #type: ignore
-        
-        if command == "-1":
-            break
-        if command.isdigit():
-            tts.to_voice('Таймер запущен')
-            time.sleep(int(command))
-            tts.to_voice("Таймер остановлен")
+def _parse_seconds(text: str) -> int | None:
+    """Разбирает простые указания длительности таймера.
+
+    Args:
+        text: Остаток фразы таймера.
+
+    Returns:
+        Длительность в секундах или None.
+    """
+
+    match = re.search(r"(\d+)\s*(сек|мин)", text)
+    if match is None:
+        words = {"пять": 5, "десять": 10, "пятнадцать": 15, "тридцать": 30}
+        for word, seconds in words.items():
+            if word in text:
+                return seconds * (60 if "минут" in text else 1)
+        return None
+
+    value = int(match.group(1))
+    return value * (60 if match.group(2).startswith("мин") else 1)
 
 
-def get_time_from_str(postfix: str) -> int:
-    for lt, it in dict_time.items(): 
-        if any([distance(postfix, h) < 2 for h in lt]):
-            return it
-    
-    return 0
+@utterance(prefixes=("поставь таймер", "запусти таймер", "таймер"))
+def set_timer(context: ConversationContext) -> None:
+    """Запускает таймер по простой длительности.
 
+    Args:
+        context: Контекст обработчика.
+    """
 
-@timer_router.on_utterance(
-    "таймер",
-    "поставь таймер",
-    "запусти таймер",
-    templates_as_prefixes=True,
-)
-def on_timer(postfix: str) -> None:
-    text_time = get_time_from_str(postfix)
-    q_timer.put(str(text_time))
+    seconds = _parse_seconds(context.postfix)
+    if seconds is None:
+        context.say("Не поняла длительность таймера.")
+        return
 
-
-def off_timer() -> None:
-    q_timer.put("-1")
+    context.say(f"Таймер на {seconds} секунд запущен.")
+    threading.Timer(seconds, context.say, args=("Таймер остановлен.",)).start()

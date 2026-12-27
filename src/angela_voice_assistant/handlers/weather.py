@@ -1,17 +1,25 @@
-from angela_voice_assistant.core.routing import Router
-from angela_voice_assistant.instances import tts
-from angela_voice_assistant.modules.weather import WeatherVoice
+"""Обработчик прогноза погоды."""
 
-weather_router = Router()
-wv = WeatherVoice()
+from angela_voice_assistant.core.context import ConversationContext
+from angela_voice_assistant.core.decorators import utterance
 
 
-@weather_router.on_utterance(
-    "какая погода", 
-    "скажи какая погода",
-    "скажи сейчас какая погода",
-    "какая сейчас погода",
-    "сейчас какая погода",
-)
-def weather() -> None:
-    tts.to_voice(wv.get_weather())
+@utterance("какая погода", "скажи какая погода", "какая сейчас погода")
+def tell_weather(context: ConversationContext) -> None:
+    """Получает краткий прогноз с wttr.in.
+
+    Args:
+        context: Контекст обработчика.
+    """
+
+    try:
+        import requests
+        response = requests.get(
+            "https://wttr.in/?format=%t+%C",
+            params={"lang": "ru"},
+            timeout=10,
+        )
+        response.raise_for_status()
+        context.say(response.text.strip())
+    except (ImportError, OSError):
+        context.say("Возникли проблемы с прогнозом погоды.")

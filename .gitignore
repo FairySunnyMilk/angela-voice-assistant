@@ -1,8 +1,8 @@
 .venv
-models/*
-cache/*
 __pycache__
 .ruff_cache
-src/angela_voice_assistant/__pycache__
-src/log
 avatar/
+.env
+!.env.example
+logs/
+models/*
