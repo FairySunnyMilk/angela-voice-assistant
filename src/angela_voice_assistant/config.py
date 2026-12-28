@@ -7,7 +7,10 @@ from pydantic_settings import BaseSettings
 class Config(BaseSettings):
     PATH: str = Path(__file__).resolve().parent.parent.parent # type: ignore
 
-    PROGRAMM_PATH:str = '/usr/bin/'
+    APPLICATIONS_PATHS: tuple[str, ...] = (
+        '/usr/share/applications',
+        '~/.local/share/applications',
+    )
 
     ADD_PROGRAMM:dict[str, str] = {'блендер':r'/home/stmac/Документы/blender 3.6/blender-3.6.23-linux-x64/blender'}
 
