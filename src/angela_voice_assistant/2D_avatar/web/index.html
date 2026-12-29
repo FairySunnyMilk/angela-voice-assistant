@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Анджелла — 2D-аватар</title>
+  <style>
+    :root { color-scheme: dark; font: 15px/1.45 system-ui, sans-serif; color: #f4efff; background: #17141e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 18px; }
+    main { width: min(100%, 700px); }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    h1 { font-size: 19px; margin: 0; font-weight: 650; }
+    #status { color: #c9bddc; min-height: 1.5em; font-size: 13px; }
+    .stage { position: relative; width: min(100%, 560px); height: min(67vh, 570px); min-height: 320px; margin: 0 auto; overflow: hidden; border: 1px solid #51445d; border-radius: 20px; background: radial-gradient(ellipse at 50% 40%, #4b374f 0, #241d2a 56%, #19151f 100%); }
+    canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+    canvas[hidden] { display: none; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 14px auto 8px; }
+    button, .file-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 13px; border: 1px solid #574c64; border-radius: 10px; background: #2a2433; color: inherit; font: inherit; cursor: pointer; }
+    button:hover, .file-button:hover { background: #3a3047; }
+    button.primary { background: #76529b; border-color: #9a72c2; }
+    button:disabled { opacity: .48; cursor: not-allowed; }
+    input[type=file] { display: none; }
+    .credit { text-align: center; color: #a99db2; font-size: 12px; margin: 10px 0 0; }
+    .hint { max-width: 560px; margin: 0 auto; color: #c2b8ca; font-size: 13px; }
+    #model-info { margin: 0; }
+
+    html.avatar-only, html.avatar-only body { width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; overflow: hidden; background: #17141e; }
+    html.avatar-only body { display: block; }
+    html.avatar-only main { width: 100%; height: 100%; margin: 0; }
+    html.avatar-only .stage { width: 100vw; height: 100vh; min-height: 0; margin: 0; border: 0; border-radius: 0; background: #17141e; }
+    html.avatar-only header, html.avatar-only .controls, html.avatar-only .hint, html.avatar-only .credit { display: none !important; }
+    html.avatar-only canvas { width: 100%; height: 100%; }
+  </style>
+  <script>
+    if (new URLSearchParams(location.search).get('display') === 'avatar') {
+      document.documentElement.classList.add('avatar-only')
+    }
+  </script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Анджелла · 2D-аватар</h1>
+      <button id="audio-enable" class="primary" type="button">Включить звук</button>
+    </header>
+
+    <section class="stage" aria-label="Окно аватара">
+      <canvas id="png-stage" aria-label="Простой 2D-аватар"></canvas>
+      <canvas id="liv-stage" aria-label="LivLiv-аватар" hidden></canvas>
+    </section>
+
+    <div class="controls">
+      <button id="simple-mode" type="button">Простой аватар</button>
+      <label class="file-button">Открыть PNGTuber<input id="png-files" type="file" accept="image/*" multiple></label>
+      <label class="file-button">Открыть .livliv<input id="liv-file" type="file" accept=".livliv,.zip"></label>
+      <label class="file-button">Открыть папку модели<input id="liv-folder" type="file" webkitdirectory multiple></label>
+      <label class="file-button">Проверить WAV<input id="audio-file" type="file" accept="audio/*"></label>
+      <button id="play-audio" type="button" disabled>Проиграть WAV</button>
+    </div>
+
+    <div class="hint">
+      <p id="status" role="status">Загрузка простого аватара…</p>
+      <p id="model-info"></p>
+    </div>
+    <p class="credit">Простой аватар нарисован процедурно для этого клиента. Микрофон и камера не используются.</p>
+  </main>
+
+  <script type="module">
+    import { BodyPlayer } from './vendor/player/dist/body.js'
+    import { PngBody } from './vendor/player/dist/png.js'
+    import { Player } from './vendor/player/dist/index.js'
+    import { createSpeech } from './vendor/player/dist/voice.js'
+
+    const status = document.getElementById('status')
+    const modelInfo = document.getElementById('model-info')
+    const pngCanvas = document.getElementById('png-stage')
+    const livCanvas = document.getElementById('liv-stage')
+    const enableAudio = document.getElementById('audio-enable')
+    const audioInput = document.getElementById('audio-file')
+    const playAudio = document.getElementById('play-audio')
+    const params = new URLSearchParams(location.search)
+    const token = params.get('token') || ''
+    const avatarOnly = params.get('display') === 'avatar'
+    const mouseTracking = params.get('mouse_tracking') === '1'
+    const configuredModel = params.get('model')
+
+    const pngPlayer = new BodyPlayer(pngCanvas, new PngBody())
+    const pngSpeech = createSpeech(pngPlayer, { bounce: true })
+    let livPlayer = null
+    let livSpeech = null
+    let activeSpeech = pngSpeech
+    let activePlayer = pngPlayer
+    let selectedAudio = null
+
+    function setStatus(message) { status.textContent = message }
+
+    async function face({ eyesOpen, mouthOpen }) {
+      const canvas = new OffscreenCanvas(420, 500)
+      const ctx = canvas.getContext('2d')
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+
+      // Hair behind the face.
+      ctx.fillStyle = '#38273e'
+      ctx.beginPath()
+      ctx.ellipse(210, 216, 170, 190, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillRect(61, 190, 40, 190)
+      ctx.fillRect(319, 190, 40, 190)
+
+      // Face and fringe.
+      ctx.fillStyle = '#f2cdbd'
+      ctx.beginPath()
+      ctx.ellipse(210, 250, 132, 160, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#38273e'
+      ctx.beginPath()
+      ctx.moveTo(81, 183)
+      ctx.quadraticCurveTo(104, 35, 223, 64)
+      ctx.quadraticCurveTo(321, 59, 340, 187)
+      ctx.quadraticCurveTo(290, 143, 254, 171)
+      ctx.quadraticCurveTo(205, 124, 160, 174)
+      ctx.quadraticCurveTo(116, 153, 81, 183)
+      ctx.fill()
+
+      // Eyes, cheeks and mouth.
+      for (const x of [160, 260]) {
+        ctx.strokeStyle = '#493246'
+        ctx.fillStyle = '#493246'
+        ctx.lineWidth = 8
+        ctx.lineCap = 'round'
+        if (eyesOpen) {
+          ctx.beginPath()
+          ctx.ellipse(x, 245, 11, 19, 0, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.fillStyle = '#fff4ea'
+          ctx.beginPath()
+          ctx.arc(x + 3, 238, 4, 0, Math.PI * 2)
+          ctx.fill()
+        } else {
+          ctx.beginPath()
+          ctx.moveTo(x - 15, 247)
+          ctx.quadraticCurveTo(x, 257, x + 15, 247)
+          ctx.stroke()
+        }
+      }
+      ctx.fillStyle = '#d9878f66'
+      ctx.beginPath(); ctx.ellipse(124, 292, 20, 9, 0, 0, Math.PI * 2); ctx.fill()
+      ctx.beginPath(); ctx.ellipse(296, 292, 20, 9, 0, 0, Math.PI * 2); ctx.fill()
+
+      ctx.fillStyle = '#963f58'
+      ctx.strokeStyle = '#963f58'
+      if (mouthOpen) {
+        ctx.beginPath()
+        ctx.ellipse(210, 330, 17, 22, 0, 0, Math.PI * 2)
+        ctx.fill()
+      } else {
+        ctx.lineWidth = 5
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        ctx.moveTo(193, 330)
+        ctx.quadraticCurveTo(210, 344, 227, 330)
+        ctx.stroke()
+      }
+      return canvas.convertToBlob({ type: 'image/png' })
+    }
+
+    async function showSimpleAvatar() {
+      await pngPlayer.load({
+        closed: await face({ eyesOpen: true, mouthOpen: false }),
+        open: await face({ eyesOpen: true, mouthOpen: true }),
+        blink: await face({ eyesOpen: false, mouthOpen: false }),
+        'blink-open': await face({ eyesOpen: false, mouthOpen: true }),
+      })
+      pngCanvas.hidden = false
+      livCanvas.hidden = true
+      activeSpeech = pngSpeech
+      activePlayer = pngPlayer
+      modelInfo.textContent = 'Простой процедурный PNGTuber'
+      setStatus('Готов. Нажми «Включить звук», затем передай WAV через Python-клиент или выбери файл для проверки.')
+    }
+
+    async function ensureLivLivPlayer() {
+      if (livPlayer) return true
+      if (!Player.isSupported()) {
+        setStatus('Этому браузеру или видеокарте недоступен WebGL2; используй простой аватар или PNGTuber.')
+        return false
+      }
+      livPlayer = new Player(livCanvas, { maxFrameRate: 30, maxPixelRatio: 1.5 })
+      livSpeech = createSpeech(livPlayer)
+      if (avatarOnly) livSpeech.unlock()
+      return true
+    }
+
+    async function loadLivLiv(source) {
+      if (!await ensureLivLivPlayer()) return
+      try {
+        const info = await livPlayer.load(source)
+        pngCanvas.hidden = true
+        livCanvas.hidden = false
+        activeSpeech = livSpeech
+        activePlayer = livPlayer
+        modelInfo.textContent = `${info.name} · ${info.format} ${info.version}`
+        setStatus('Модель загружена. Звук и синхронизация речи готовы после нажатия «Включить звук».')
+      } catch (error) {
+        setStatus(`Не удалось открыть модель: ${error.message}`)
+      }
+    }
+
+    document.getElementById('simple-mode').addEventListener('click', showSimpleAvatar)
+    enableAudio.addEventListener('click', () => {
+      pngSpeech.unlock()
+      livSpeech?.unlock()
+      enableAudio.textContent = 'Звук включён'
+      setStatus('Звук разрешён. Можно передавать речь из Python-клиента.')
+    })
+
+    document.getElementById('liv-file').addEventListener('change', (event) => {
+      const file = event.target.files?.[0]
+      if (file) loadLivLiv(file)
+    })
+    document.getElementById('liv-folder').addEventListener('change', (event) => {
+      const files = event.target.files
+      if (files?.length) loadLivLiv(files)
+    })
+
+    document.getElementById('png-files').addEventListener('change', async (event) => {
+      const files = [...(event.target.files || [])]
+      if (!files.length) return
+      const pictures = {}
+      for (const file of files) {
+        const name = file.name.toLowerCase().replace(/\.[^.]+$/, '').replaceAll('_', '-').replaceAll(' ', '-')
+        if (name.includes('blink') && (name.includes('open') || name.includes('talk'))) pictures['blink-open'] = file
+        else if (name.includes('blink') || name.includes('closed-eye')) pictures.blink = file
+        else if (name.includes('open') || name.includes('talk') || name.includes('mouth-open')) pictures.open = file
+        else if (name.includes('closed') || name.includes('idle') || name.includes('mouth-closed')) pictures.closed = file
+      }
+      if (!pictures.closed && files[0]) pictures.closed = files[0]
+      if (!pictures.open && files[1]) pictures.open = files[1]
+      pictures.closed ||= pictures.open
+      pictures.open ||= pictures.closed
+      pictures.blink ||= pictures.closed
+      pictures['blink-open'] ||= pictures.open
+      try {
+        const info = await pngPlayer.load(pictures)
+        pngCanvas.hidden = false
+        livCanvas.hidden = true
+        activeSpeech = pngSpeech
+        activePlayer = pngPlayer
+        modelInfo.textContent = `${info.name} · PNGTuber`
+        setStatus('PNG-аватар загружен.')
+      } catch (error) {
+        setStatus(`Не удалось загрузить картинки: ${error.message}`)
+      }
+    })
+
+    audioInput.addEventListener('change', () => {
+      selectedAudio = audioInput.files?.[0] || null
+      playAudio.disabled = !selectedAudio
+    })
+    playAudio.addEventListener('click', () => {
+      if (!selectedAudio) return
+      activeSpeech.unlock()
+      activeSpeech.say(selectedAudio, { text: '' })
+    })
+
+    let polling = false
+    async function acknowledgePlayback(id) {
+      try {
+        await fetch(`/api/done?token=${encodeURIComponent(token)}&id=${encodeURIComponent(id)}`, {
+          method: 'POST',
+          cache: 'no-store',
+        })
+      } catch (error) {
+        setStatus(`Не удалось подтвердить окончание речи: ${error.message}`)
+      }
+    }
+
+    async function pollSpeech() {
+      if (!polling) return
+      try {
+        const response = await fetch(`/api/next?token=${encodeURIComponent(token)}`, { cache: 'no-store' })
+        if (response.status === 200) {
+          const item = await response.json()
+          const bytes = Uint8Array.from(atob(item.audio), (character) => character.charCodeAt(0))
+          activeSpeech.say(new Blob([bytes], { type: item.mime || 'audio/wav' }), {
+            text: item.text || undefined,
+            onEnd: () => acknowledgePlayback(item.id),
+            onFail: () => {
+              setStatus('Браузер не смог воспроизвести переданный аудиофайл.')
+              acknowledgePlayback(item.id)
+            },
+          })
+          setStatus(item.text ? `Анджелла говорит: ${item.text}` : 'Анджелла говорит…')
+        }
+      } catch (error) {
+        setStatus(`Нет связи с локальным Python-клиентом: ${error.message}`)
+      }
+      window.setTimeout(pollSpeech, 250)
+    }
+
+    async function pollGlobalMouse() {
+      if (!mouseTracking || !token) return
+      try {
+        const response = await fetch(`/api/mouse?token=${encodeURIComponent(token)}`, { cache: 'no-store' })
+        if (response.status === 200) {
+          const point = await response.json()
+          activePlayer.lookAt(point.x, point.y)
+        }
+      } catch {
+        // If global tracking is unavailable, the player still follows the local page pointer.
+      }
+      window.setTimeout(pollGlobalMouse, 33)
+    }
+
+    await showSimpleAvatar()
+    if (avatarOnly) pngSpeech.unlock()
+    if (configuredModel) await loadLivLiv(configuredModel)
+    polling = Boolean(token)
+    if (polling) pollSpeech()
+    if (mouseTracking && token) pollGlobalMouse()
+    if (!token) setStatus('Страница открыта без Python-токена; запусти её через client.py.')
+  </script>
+</body>
+</html>
