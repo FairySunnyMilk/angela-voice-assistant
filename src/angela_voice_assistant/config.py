@@ -12,7 +12,7 @@ class Config(BaseSettings):
         '~/.local/share/applications',
     )
 
-    ADD_PROGRAMM:dict[str, str] = {'блендер':r'/home/stmac/Документы/blender 3.6/blender-3.6.23-linux-x64/blender'}
+    ADD_PROGRAMM:dict[str, str] = {}
 
     VOSK_MODEL_PATH: str= f"{PATH}/models/vosk-model-small-ru-0.22"
     
@@ -31,7 +31,7 @@ class Config(BaseSettings):
     # 2D avatar window (Chromium app mode, dimensions in CSS pixels, position in screen pixels).
     AVATAR_ENABLED: bool = True
     AVATAR_BROWSER: str = "chromium"
-    AVATAR_MODEL_PATH: str = "/home/stmac/Документы/angela-voice-assistant/src/angela_voice_assistant/2D_avatar/livliv-player/characters/v05/"  # Optional .livliv/.zip package or folder with model.json.
+    AVATAR_MODEL_PATH: str = "../angela-voice-assistant/src/angela_voice_assistant/2D_avatar/livliv-player/characters/v05/"  # Optional .livliv/.zip package or folder with model.json.
     AVATAR_WINDOW_WIDTH: int = 210
     AVATAR_WINDOW_HEIGHT: int = 260
     AVATAR_WINDOW_BORDERLESS: bool = True
